@@ -146,6 +146,20 @@ jobs:
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
       continue-on-error: true
 
+    - name: Patch AOSP recovery rsync (vendor/product symlink clash)
+      run: |
+        set -e
+        MK=build/make/core/Makefile
+        test -f "$MK" || { echo "Makefile not found"; exit 1; }
+        echo '--- before ---'
+        grep -n 'rsync -a --exclude=sdcard' "$MK" || true
+        sed -i 's|rsync -a --exclude=sdcard $(IGNORE_RECOVERY_SEPOLICY)|rsync -a --exclude=sdcard --exclude=/root/vendor --exclude=/root/product $(IGNORE_RECOVERY_SEPOLICY)|' "$MK"
+        echo '--- after ---'
+        grep -n 'rsync -a --exclude=sdcard' "$MK"
+        grep -q 'exclude=/root/vendor' "$MK" || { echo 'PATCH FAILED'; exit 1; }
+        echo 'patch applied OK'
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
