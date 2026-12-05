@@ -160,17 +160,25 @@ jobs:
         echo 'patch applied OK'
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Patch minuitwrp touch rotation cflags
+    - name: Patch minuitwrp touch rotation
       run: |
-        set -e
-        F=bootable/recovery/minuitwrp/libminuitwrp_defaults.go
-        test -f "$F" || { echo "libminuitwrp_defaults.go not found"; exit 1; }
-        echo '--- before ---'
-        grep -n 'RECOVERY_TOUCHSCREEN' "$F" || echo '(no touchscreen cflags yet)'
-        sed -i 's|^\treturn cflags$|\tfor _, opt := range []string{"SWAP_XY", "FLIP_X", "FLIP_Y"} {\n\t\tif getMakeVars(ctx, "RECOVERY_TOUCHSCREEN_"+opt) == "true" {\n\t\t\tcflags = append(cflags, "-DRECOVERY_TOUCHSCREEN_"+opt)\n\t\t}\n\t}\n\treturn cflags|' "$F"
-        echo '--- after ---'
-        grep -n -A8 'RECOVERY_TOUCHSCREEN_SWAP_XY' "$F" || { echo 'PATCH FAILED'; exit 1; }
-        echo 'touch rotation cflags patched OK'
+        F=bootable/recovery/minuitwrp/events.cpp
+        if [ ! -f "$F" ]; then
+          echo "ERROR: $F not found"
+          ls -l bootable/recovery/minuitwrp/ 2>&1 | head -30
+          exit 1
+        fi
+        echo '--- before: head ---'
+        head -3 "$F"
+        echo '--- before: existing macro refs ---'
+        grep -n 'RECOVERY_TOUCHSCREEN' "$F" | head -10
+        sed -i '1i #define RECOVERY_TOUCHSCREEN_SWAP_XY 1' "$F"
+        sed -i '1i #define RECOVERY_TOUCHSCREEN_FLIP_Y 1' "$F"
+        echo '--- after: head ---'
+        head -4 "$F"
+        grep -q '^#define RECOVERY_TOUCHSCREEN_SWAP_XY' "$F" || { echo 'PATCH FAILED: SWAP_XY'; exit 1; }
+        grep -q '^#define RECOVERY_TOUCHSCREEN_FLIP_Y' "$F"  || { echo 'PATCH FAILED: FLIP_Y';  exit 1; }
+        echo 'touch rotation patched OK'
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
     - name: Set Swap Space
