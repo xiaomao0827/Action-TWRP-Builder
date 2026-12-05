@@ -160,6 +160,19 @@ jobs:
         echo 'patch applied OK'
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Patch minuitwrp touch rotation cflags
+      run: |
+        set -e
+        F=bootable/recovery/minuitwrp/libminuitwrp_defaults.go
+        test -f "$F" || { echo "libminuitwrp_defaults.go not found"; exit 1; }
+        echo '--- before ---'
+        grep -n 'RECOVERY_TOUCHSCREEN' "$F" || echo '(no touchscreen cflags yet)'
+        sed -i 's|^\treturn cflags$|\tfor _, opt := range []string{"SWAP_XY", "FLIP_X", "FLIP_Y"} {\n\t\tif getMakeVars(ctx, "RECOVERY_TOUCHSCREEN_"+opt) == "true" {\n\t\t\tcflags = append(cflags, "-DRECOVERY_TOUCHSCREEN_"+opt)\n\t\t}\n\t}\n\treturn cflags|' "$F"
+        echo '--- after ---'
+        grep -n -A8 'RECOVERY_TOUCHSCREEN_SWAP_XY' "$F" || { echo 'PATCH FAILED'; exit 1; }
+        echo 'touch rotation cflags patched OK'
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
