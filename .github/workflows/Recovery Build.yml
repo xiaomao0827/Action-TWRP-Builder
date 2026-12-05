@@ -181,6 +181,18 @@ jobs:
         echo 'touch rotation patched OK'
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Patch recovery ramdisk gzip level
+      run: |
+        MK=build/make/core/Makefile
+        test -f "$MK" || { echo 'Makefile not found'; exit 1; }
+        echo '--- before ---'
+        grep -n 'COMPRESSION_COMMAND :=' "$MK" || true
+        sed -i 's|COMPRESSION_COMMAND := \$(MINIGZIP)|COMPRESSION_COMMAND := gzip -9 -n -c|' "$MK"
+        echo '--- after ---'
+        grep -n 'COMPRESSION_COMMAND :=' "$MK"
+        grep -q 'gzip -9 -n -c' "$MK" || { echo 'PATCH FAILED: compression'; exit 1; }
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
