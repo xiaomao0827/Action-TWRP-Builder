@@ -193,6 +193,24 @@ jobs:
         grep -q 'gzip -9 -n -c' "$MK" || { echo 'PATCH FAILED: compression'; exit 1; }
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Trim extra language assets (keep zh_CN only)
+      run: |
+        EL=bootable/recovery/gui/theme/extra-languages
+        if [ -d "$EL" ]; then
+          echo '--- before ---'
+          ls -la "$EL/fonts" "$EL/languages" 2>/dev/null || true
+          rm -f "$EL/fonts/NotoSansCJKjp-Regular.ttf" "$EL/fonts/Sinhala.ttf"
+          rm -f "$EL/languages/ja.xml" "$EL/languages/lk.xml"
+          echo '--- after ---'
+          ls -la "$EL/fonts" "$EL/languages" 2>/dev/null || true
+          test -f "$EL/fonts/DroidSansFallback.ttf" || echo 'WARN: CJK font missing'
+          test -f "$EL/languages/zh_CN.xml"   || echo 'WARN: zh_CN.xml missing'
+          echo 'trim done'
+        else
+          echo 'extra-languages dir not found, skip'
+        fi
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
