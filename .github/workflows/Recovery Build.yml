@@ -211,6 +211,30 @@ jobs:
         fi
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Patch TWRP init.rc for P771 (cache and backlight)
+      if: github.event.inputs.DEVICE_NAME == 'p771'
+      run: |
+        set -e
+        python3 - <<'PY'
+        from pathlib import Path
+        p = Path('bootable/recovery/etc/init.rc')
+        s = p.read_text()
+        old = '    symlink /data/cache /cache\n'
+        new = '    mkdir /cache\n'
+        assert old in s, 'cache symlink line not found'
+        s = s.replace(old, new, 1)
+        line = '    write /proc/sys/vm/max_map_count 1000000\n'
+        add = '    write /sys/devices/platform/leds-mt65xx/leds/lcd-backlight/brightness 30\n'
+        assert line in s, 'max_map_count line not found'
+        if add not in s:
+            s = s.replace(line, line + add, 1)
+        p.write_text(s)
+        assert old not in s
+        assert new in s
+        assert add in s
+        print('init.rc patched for P771')
+        PY
+
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
