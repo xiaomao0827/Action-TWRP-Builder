@@ -234,6 +234,7 @@ jobs:
         assert add in s
         print('init.rc patched for P771')
         PY
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
