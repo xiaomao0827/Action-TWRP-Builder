@@ -251,6 +251,95 @@ jobs:
         make ${{ github.event.inputs.BUILD_TARGET }}image -j$(nproc --all)
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Trim ICU libs and add AVB footer to recovery.img
+      run: |
+        set -e
+        python3 - <<'PY'
+        import glob, gzip, struct, zlib
+
+        img_path = glob.glob('out/target/product/*/recovery.img')[0]
+        img = bytearray(open(img_path, 'rb').read())
+        assert img[:8] == b'ANDROID!'
+        h = img[:2048]
+        ks = struct.unpack_from('<I', h, 8)[0]
+        rs = struct.unpack_from('<I', h, 16)[0]
+        dtbo_size = struct.unpack_from('<I', h, 0x660)[0]
+        dtbo_off = struct.unpack_from('<Q', h, 0x664)[0]
+        dtb_size = struct.unpack_from('<I', h, 0x670)[0]
+        PAGE = 2048
+        al = lambda x: (x + PAGE - 1) // PAGE * PAGE
+
+        koff = PAGE
+        roff = koff + al(ks)
+        raw = gzip.decompress(bytes(img[roff:roff + rs]))
+
+        CANDS = ['system/lib64/libicui18n.so', 'system/lib64/libicuuc.so', 'system/lib64/libandroidicu.so']
+        recs = []
+        i = 0
+        while True:
+            assert raw[i:i+6] == b'070701'
+            ns = int(raw[i+94:i+102], 16)
+            fs = int(raw[i+54:i+62], 16)
+            name = raw[i+110:i+110+ns-1].decode()
+            hlen = (110 + ns + 3) & ~3
+            end = i + hlen + fs + ((4 - fs % 4) % 4)
+            recs.append((name, i, end))
+            i = end
+            if name == 'TRAILER!!!':
+                break
+
+        REMOVE = set()
+        for cand in CANDS:
+            base = cand.split('/')[-1].encode()
+            inuse = any(base in raw[s:e] for n, s, e in recs if n.lstrip('/') != cand)
+            print(cand, 'inuse' if inuse else 'unused')
+            if not inuse:
+                REMOVE.add(cand)
+
+        keep = b''.join(raw[s:e] for name, s, e in recs if name.lstrip('/') not in REMOVE)
+        removed = [n for n, _, _ in recs if n.lstrip('/') in REMOVE]
+        newcpio = keep + raw[i:]
+
+        co = zlib.compressobj(9, zlib.DEFLATED, -15)
+        body = co.compress(newcpio) + co.flush()
+        gz = b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03' + body + struct.pack('<II', zlib.crc32(newcpio) & 0xffffffff, len(newcpio) & 0xffffffff)
+        new_rs = len(gz)
+        LIMIT = 0xFFFE00
+        print('removed', removed, 'ramdisk', rs, '->', new_rs, 'limit', LIMIT)
+        if new_rs > LIMIT:
+            raise SystemExit('ramdisk too big: %d > %d' % (new_rs, LIMIT))
+
+        new_dtbo_off = roff + al(new_rs)
+        new_dtb_off = new_dtbo_off + al(dtbo_size)
+        dtbo = bytes(img[dtbo_off:dtbo_off + dtbo_size])
+        dtb = bytes(img[dtbo_off + al(dtbo_size):dtbo_off + al(dtbo_size) + dtb_size])
+
+        out = bytearray(len(img))
+        hh = bytearray(h)
+        struct.pack_into('<I', hh, 0x10, new_rs)
+        struct.pack_into('<Q', hh, 0x664, new_dtbo_off)
+        out[:2048] = hh
+        out[koff:koff + ks] = img[koff:koff + ks]
+        out[roff:roff + new_rs] = gz
+        out[new_dtbo_off:new_dtbo_off + dtbo_size] = dtbo
+        out[new_dtb_off:new_dtb_off + dtb_size] = dtb
+
+        end = new_dtb_off + al(dtb_size)
+        vb_path = glob.glob('device/*/*/prebuilt/vbmeta_recovery.bin')[0]
+        vbdata = open(vb_path, 'rb').read()
+        vb_off = (end + 4095) // 4096 * 4096
+        out[vb_off:vb_off + len(vbdata)] = vbdata
+        foot = bytearray(64)
+        foot[:4] = b'AVBf'
+        struct.pack_into('>II', foot, 4, 1, 0)
+        struct.pack_into('>QQQ', foot, 12, end, vb_off, len(vbdata))
+        out[-64:] = foot
+
+        open(img_path, 'wb').write(out)
+        print('recovery.img patched: ramdisk %d -> %d, dtbo_off %s, vbmeta %s' % (rs, new_rs, hex(new_dtbo_off), hex(vb_off)))
+        PY
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
     - name: Upload to Release
       uses: softprops/action-gh-release@v2
       with:
