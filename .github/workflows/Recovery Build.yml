@@ -273,7 +273,7 @@ jobs:
         roff = koff + al(ks)
         raw = gzip.decompress(bytes(img[roff:roff + rs]))
 
-        CANDS = ['system/lib64/libicui18n.so', 'system/lib64/libicuuc.so', 'system/lib64/libandroidicu.so']
+        REMOVE = {'system/lib64/libicui18n.so', 'system/lib64/libicuuc.so', 'system/lib64/libandroidicu.so'}
         recs = []
         i = 0
         while True:
@@ -287,14 +287,6 @@ jobs:
             i = end
             if name == 'TRAILER!!!':
                 break
-
-        REMOVE = set()
-        for cand in CANDS:
-            base = cand.split('/')[-1].encode()
-            inuse = any(base in raw[s:e] for n, s, e in recs if n.lstrip('/') != cand)
-            print(cand, 'inuse' if inuse else 'unused')
-            if not inuse:
-                REMOVE.add(cand)
 
         keep = b''.join(raw[s:e] for name, s, e in recs if name.lstrip('/') not in REMOVE)
         removed = [n for n, _, _ in recs if n.lstrip('/') in REMOVE]
